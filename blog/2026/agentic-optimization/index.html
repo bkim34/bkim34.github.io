@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Training Quantized LLMs on Mobile Phones Using Agentic Optimization | Benjamin D. Kim</title>
+  <meta name="author" content="Benjamin D. Kim">
+  <meta name="description" content="An interactive demo of our TinyML final project: forward-only training of a 4-bit language model, mixed-precision quantization that puts bits where training happens, and a cloud LLM agent that steers the on-device search.">
+  <link rel="canonical" href="https://bkim34.github.io/blog/2026/agentic-optimization/">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='13' font-size='13' font-family='sans-serif' font-weight='700'%3EB%3C/text%3E%3C/svg%3E">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Training Quantized LLMs on Mobile Phones Using Agentic Optimization">
+  <meta property="og:description" content="Mixed-precision quantization plus a cloud LLM agent that steers forward-only training of a 4-bit language model. Interactive demo of our TinyML final project.">
+  <meta property="og:url" content="https://bkim34.github.io/blog/2026/agentic-optimization/">
+  <meta property="og:image" content="https://bkim34.github.io/blog/assets/2026-12-11-agentic-optimization/cover.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Training Quantized LLMs on Mobile Phones Using Agentic Optimization">
+  <meta name="twitter:description" content="Mixed-precision quantization plus a cloud LLM agent that steers forward-only training of a 4-bit language model. Interactive demo of our TinyML final project.">
+  <meta name="twitter:image" content="https://bkim34.github.io/blog/assets/2026-12-11-agentic-optimization/cover.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Carlito:ital,wght@0,400;0,700;1,400;1,700&display=swap">
+  <link rel="stylesheet" href="../../blog.css">
+  <style>
+    /* This page only: Calibri everywhere, including figure labels and readouts.
+       Carlito has the same letter widths and is loaded for devices without Calibri. */
+    body.ao-calibri, body.ao-calibri * { font-family: Calibri, Carlito, 'Segoe UI', Helvetica, Arial, sans-serif !important; }
+  </style>
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"BlogPosting",
+   "headline":"Training Quantized LLMs on Mobile Phones Using Agentic Optimization",
+   "description":"An interactive demo of our TinyML final project: mixed-precision quantization and a cloud LLM agent for forward-only adaptation of quantized language models.",
+   "datePublished":"2026-12-11","dateModified":"2026-12-11",
+   "author":{"@type":"Person","name":"Benjamin D. Kim","url":"https://bkim34.github.io"},
+   "image":"https://bkim34.github.io/blog/assets/2026-12-11-agentic-optimization/cover.png",
+   "mainEntityOfPage":"https://bkim34.github.io/blog/2026/agentic-optimization/"}
+  </script>
+</head>
+<body class="ao-calibri">
+  <nav class="site-nav" aria-label="Site">
+    <a class="brand" href="../../../index.html">Benjamin D. Kim</a>
+    <span class="links">
+      <a href="../../../index.html">Home</a>
+      <a class="active" href="../../index.html">Blog</a>
+      <a href="../../../Ben_Kim_CV.pdf">CV</a>
+    </span>
+  </nav>
+
+  <main class="wrap post">
+
+    <!-- ============================ HERO ============================ -->
+    <header class="paper-hero">
+      <h1>Training Quantized LLMs on Mobile Phones Using Agentic Optimization</h1>
+      <p class="authors">Benjamin D. Kim*, Shaun Pexton*, Rikiya Takehi*, Jayden Teoh*</p>
+      <p class="affils">*Equal contribution</p>
+      <p class="venue">Final project for MIT 6.5940: TinyML and Efficient Deep Learning Computing, Fall 2026</p>
+      <p class="collab"><b>MIT</b></p>
+      <ul class="paper-links">
+        <li><a href="https://github.com/shaun-pexton/draft-tinyml-open-source">Code</a></li>
+        <li><a href="#aodemo">Interactive demo</a></li>
+      </ul>
+    </header>
+
+    <!-- ============================ ABSTRACT ============================ -->
+    <div class="tldr">
+      <p class="label">Abstract</p>
+      <p>Low-bit quantization lets language models run on phones, but the coarse weights make them hard to adapt on the device. We combine two ideas. Mixed-precision quantization gives more bits to the weights we train while keeping four bits per weight on average. Agentic optimization lets a cloud LLM steer a forward-only optimizer (quantized evolution strategies, QES) running on the phone.</p>
+      <p>With Qwen2.5-1.5B-Instruct, plain QES on our mixed-bit model reaches the best final Countdown accuracy (16.3% vs. 13.4% on public GPTQ), the agent reaches 10% accuracy in 100K–200K evaluations instead of 350K–550K, and the two together give the best LaMP-2 macro-F1 (0.176 vs. 0.154).</p>
+      <p>This page has a looping animation of the method, a demo that trains a small 4-bit model in your browser with and without an agent, and two small interactive figures: why low-bit weights are hard to train, and where our bits go.</p>
+    </div>
+
+    <!-- ============================ OVERVIEW ANIMATION ============================ -->
+    <p>The animation below shows the whole method as one loop. Panel 1 is the quantization step, done once before the model is deployed: each cell is one of the model's 112 weight matrices, and the map changes from 4 bits everywhere to our mixed allocation, with 6 bits for the matrices we train and 3 bits for the ones the model is least sensitive to, still 4 bits per weight on average. Panel 2 is a schematic of what the phone does during training. Using forward passes only, it tries mirrored pairs of random weight changes and moves toward the side that scores better. When a change is too small to alter the reward, both sides tie (shown in grey) and the pair teaches the optimizer nothing. Panel 3 is the agent's turn: the phone sends scores and a few failed examples to a cloud LLM, which inspects them, changes the search settings (here, larger changes), evaluates the result, and commits it. The search in panel 2 then continues with fewer ties.</p>
+
+    <figure class="fig hero-fig breakout" id="ao-hero">
+      <div class="hero-row">
+        <div class="hero-panel">
+          <h3><span class="num">1</span>Put the bits where training happens</h3>
+          <svg id="ao-hero-bits" viewBox="0 0 340 250" role="img" aria-label="A grid of weight matrices starts at 4 bits everywhere; some matrices move to 6 bits and others to 3 bits, keeping 4 bits on average."></svg>
+        </div>
+        <div class="hero-panel">
+          <h3><span class="num">2</span>The phone searches with forward passes</h3>
+          <svg id="ao-hero-search" viewBox="0 0 320 250" role="img" aria-label="Schematic: mirrored pairs of random changes are scored; when both sides of a pair get the same reward the pair gives no signal."></svg>
+        </div>
+        <div class="hero-panel">
+          <h3><span class="num">3</span>A cloud agent steers the search</h3>
+          <svg id="ao-hero-agent" viewBox="0 0 320 250" role="img" aria-label="The phone sends scores and failed examples to a cloud LLM agent, which sends back operations: inspect, configure, evaluate, commit."></svg>
+        </div>
+      </div>
+      <figcaption><b>The method in one loop.</b> The bit map in panel 1 is our actual allocation; panels 2 and 3 are schematic.</figcaption>
+    </figure>
+
+    <!-- ============================ MAIN DEMO ============================ -->
+    <p>The demo below runs that training loop for real in your browser, on a model small enough to train in a second: a 4-bit classifier with 144 weight codes that has to adapt to a new task within 30,000 evaluations, where one evaluation is one candidate model answering one example. The left panel shows a single iteration on the phone: eight mirrored pairs of random changes scored on the same batch, which pairs tied, and how many weight codes actually moved. The right panels show test accuracy over the run and, when the agent is on, a log of what it changed and why. Run it once with plain QES and once with QES + agent to compare them, then try to beat the agent by choosing σ and α yourself. Two simplifications matter. The “agent” here is a handful of hand-written rules standing in for the LLM, and the toy is too small to show the effect of mixed precision, so it uses a uniform 4-bit model.</p>
+
+    <section class="demo breakout" id="aodemo" aria-label="Interactive forward-only training demo">
+      <div class="demo-head">
+        <h2>Try it: train a 4-bit model with forward passes only (simplified)</h2>
+        <p>Press <b>Run to end</b> with plain QES, switch to <b>QES + agent</b>, and run again. Earlier runs stay on the chart.</p>
+      </div>
+      <div class="demo-controls">
+        <div class="ctrl"><span class="ctrl-label" id="ao-opt-label">Optimizer</span><div class="seg" id="ao-opt" role="group" aria-labelledby="ao-opt-label"><button type="button" data-opt="plain">Plain QES</button><button type="button" data-opt="agent">QES + agent</button></div></div>
+        <div class="ctrl grow"><label for="ao-sigma">Perturbation <span class="sym">σ</span> = <span id="ao-sigma-val">0.30</span></label><input type="range" id="ao-sigma" min="0.1" max="2" step="0.05" value="0.3"></div>
+        <div class="ctrl grow"><label for="ao-alpha">Step size <span class="sym">α</span> = <span id="ao-alpha-val">0.10</span></label><input type="range" id="ao-alpha" min="0.05" max="1.5" step="0.05" value="0.1"></div>
+        <div class="ctrl"><label for="ao-seed">Seed</label><input type="number" id="ao-seed" value="0" min="0" step="1"></div>
+        <div class="ctrl"><span class="ctrl-label">Evaluations</span><div id="ao-count" class="ao-count">0 / 30.0K</div></div>
+        <div class="ctrl"><div class="demo-actions"><button type="button" class="primary" id="ao-step">Next iteration</button><button type="button" id="ao-play">Play</button><button type="button" id="ao-run">Run to end</button><button type="button" id="ao-reset">Reset</button></div></div>
+      </div>
+      <div class="demo-grid">
+        <div class="panel">
+          <h3>On the phone: one iteration of forward-only search</h3>
+          <div class="chart-legend">
+            <span><span class="sw" style="background:#5b5fc7;border-color:#5b5fc7"></span>weights + change</span>
+            <span><span class="sw" style="background:#fff;border:1.5px solid #5b5fc7"></span>weights − change</span>
+            <span><span class="sw" style="background:#c4c7cf;border-color:#9ca3af"></span>tied pair: no signal</span>
+          </div>
+          <div class="svgwrap" id="ao-pairs"></div>
+          <div class="readouts" id="ao-readouts"></div>
+          <p class="verdict" id="ao-verdict" aria-live="polite"></p>
+        </div>
+        <div class="demo-col">
+          <div class="panel">
+            <h3>Test accuracy during training</h3>
+            <div class="chart-legend">
+              <span><svg width="26" height="8" aria-hidden="true"><line x1="0" y1="4" x2="26" y2="4" stroke="#2a7de1" stroke-width="2.2" stroke-dasharray="6 3"/></svg> plain QES</span>
+              <span><svg width="26" height="8" aria-hidden="true"><line x1="0" y1="4" x2="26" y2="4" stroke="#a6192e" stroke-width="2.2"/></svg> QES + agent</span>
+              <span><svg width="8" height="8" aria-hidden="true"><circle cx="4" cy="4" r="3" fill="#222"/></svg> agent changed something</span>
+              <button type="button" class="ao-clear" id="ao-clear">Clear earlier runs</button>
+            </div>
+            <div class="svgwrap" id="ao-curve"></div>
+          </div>
+          <div class="panel">
+            <h3>In the cloud: agent log <span class="ao-logcount" id="ao-log-count"></span></h3>
+            <ul class="ao-log" id="ao-log" aria-live="polite"></ul>
+          </div>
+        </div>
+      </div>
+      <p class="demo-caption">What carries over from the real system: mirrored perturbations scored on a shared batch, a 0/1 reward that produces ties, updates that accumulate until a code moves, validation checks that count toward the budget, and the kinds of changes the agent makes. What does not: the model is tiny and linear, σ and α are in units of one code step, and the rules are fixed in advance.</p>
+    </section>
+
+    <!-- ============================ TWO SMALLER DEMOS ============================ -->
+    <div class="ao-pair breakout">
+      <figure class="fig ao-fig" id="ao-roundfig">
+        <div class="ao-figctl">
+          <div class="ctrl grow"><label for="ao-round-u">Update size: <span id="ao-round-u-val">0.20</span> of a 4-bit step</label><input type="range" id="ao-round-u" min="0.05" max="0.45" step="0.05" value="0.2"></div>
+          <div class="demo-actions"><button type="button" class="primary" id="ao-round-apply">Apply update</button><button type="button" id="ao-round-reset">Reset</button></div>
+        </div>
+        <div class="svgwrap ao-wide" id="ao-round"></div>
+        <p class="verdict" id="ao-round-out" aria-live="polite"></p>
+        <figcaption><b>Why low-bit weights are hard to train.</b> A small update on a 4-bit grid rounds straight back. Accumulating the remainder (as QES does) gets the weight moving, but only in whole steps. A 6-bit grid has about four times as many steps over the same range, so the weight can follow the dashed line, where the optimizer wants it.</figcaption>
+      </figure>
+      <figure class="fig ao-fig" id="ao-bitmapfig">
+        <div class="ao-figctl">
+          <div class="seg" id="ao-bitmap-mode" role="group" aria-label="Checkpoint"><button type="button" data-mode="uniform">Uniform 4-bit</button><button type="button" data-mode="mixed">Fisher-guided mixed (ours)</button></div>
+          <div class="chart-legend">
+            <span><span class="sw" style="background:#a3162e;border-color:#a3162e"></span>6 bits, trained: 50 matrices, 15% of weights</span>
+            <span><span class="sw" style="background:#dcdcdc;border-color:#bbb"></span>4 bits: 41 matrices, 54%</span>
+            <span><span class="sw" style="background:#8fb8e8;border-color:#8fb8e8"></span>3 bits, frozen: 21 matrices, 31%</span>
+          </div>
+        </div>
+        <div class="svgwrap ao-wide" id="ao-bitmap"></div>
+        <p class="verdict" id="ao-bitmap-info" aria-live="polite"></p>
+        <figcaption><b>Where our bits go.</b> Each cell is one of the 112 weight matrices of Qwen2.5-1.5B-Instruct (the query, key, and value projections count as one matrix, and so do the MLP gate and up-projections). Empirical Fisher scores decide which matrices get 6 bits and are trained first, and which drop to 3. The average stays at 3.997 bits per weight.</figcaption>
+      </figure>
+    </div>
+
+  </main>
+
+  <script src="agentic-demo.js"></script>
+  <script src="agentic-figs.js"></script>
+</body>
+</html>

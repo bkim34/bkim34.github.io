@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Distortion tradeoff</title>
+<style>
+  :root { --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --muted: #898781; --grid: #e1e0d9; --axis: #c3c2b7; --blue: #2a78d6; --red: #d03b3b; --amber: #c98500; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--surface); }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); }
+  .card { width: 1600px; height: 900px; padding: 40px 80px 40px; display: grid; grid-template-rows: 1fr auto; row-gap: 8px; }
+  h1 { margin: 0; font-size: 56px; line-height: 1.1; font-weight: 700; letter-spacing: -0.015em; }
+  .sub { margin: 12px 0 0; font-size: 27px; color: var(--ink-2); line-height: 1.3; }
+  .chart svg { display: block; width: 100%; height: 100%; }
+  .foot { font-size: 21px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="chart"><svg id="c" viewBox="0 0 1440 700" role="img" aria-label="A horizontal dial from no distortion on the left to obvious distortion on the right. At the left end, zero bits can be embedded. Message capacity rises along the dial while detectability also rises. A marker labelled pick your epsilon sits near the left."></svg></div>
+  <div class="foot">Distortion is measured as the statistical distance (e.g. total variation) between the watermarked and unwatermarked next-token distributions.</div>
+</div>
+<script>
+(function () {
+  var css = getComputedStyle(document.documentElement), BLUE = css.getPropertyValue('--blue').trim(), RED = css.getPropertyValue('--red').trim(), AMBER = css.getPropertyValue('--amber').trim();
+  var INK = css.getPropertyValue('--ink').trim(), INK2 = css.getPropertyValue('--ink-2').trim(), MUTED = css.getPropertyValue('--muted').trim(), GRID = css.getPropertyValue('--grid').trim(), AXIS = css.getPropertyValue('--axis').trim();
+  var NS = 'http://www.w3.org/2000/svg', svg = document.getElementById('c');
+  function el(t, a, txt) { var e = document.createElementNS(NS, t); for (var k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; svg.appendChild(e); return e; }
+  var W = 1440, H = 700, pl = 120, pr = 120, pt = 40, pb = 110, iw = W - pl - pr, ih = H - pt - pb;
+  function X(u) { return pl + u * iw; }
+  function Y(v) { return pt + ih - v * ih; }
+  // gradient for the dial
+  var defs = el('defs', {});
+  var g = document.createElementNS(NS, 'linearGradient'); g.setAttribute('id', 'dial'); g.setAttribute('x1', '0'); g.setAttribute('x2', '1');
+  [['0%', '#e1e0d9'], ['50%', AMBER], ['100%', RED]].forEach(function (s) { var st = document.createElementNS(NS, 'stop'); st.setAttribute('offset', s[0]); st.setAttribute('stop-color', s[1]); g.appendChild(st); });
+  defs.appendChild(g);
+  // plot area baseline + axis labels
+  el('line', { x1: X(0), x2: X(1), y1: Y(0), y2: Y(0), stroke: AXIS, 'stroke-width': 2 });
+  el('line', { x1: X(0), x2: X(0), y1: pt, y2: Y(0), stroke: AXIS, 'stroke-width': 2 });
+  el('text', { x: X(0) - 16, y: pt + 8, 'text-anchor': 'end', 'font-size': 25, fill: INK2 }, 'bits a');
+  el('text', { x: X(0) - 16, y: pt + 40, 'text-anchor': 'end', 'font-size': 25, fill: INK2 }, 'token');
+  el('text', { x: X(0) - 16, y: pt + 72, 'text-anchor': 'end', 'font-size': 25, fill: INK2 }, 'can carry');
+  // capacity curve (generic concave-up rise)
+  var d = '', n = 120;
+  for (var i = 0; i <= n; i++) { var u = i / n, v = Math.pow(u, 1.6); d += (i ? ' L' : 'M') + X(u).toFixed(1) + ' ' + Y(v * 0.92).toFixed(1); }
+  el('path', { d: d + ' L' + X(1) + ' ' + Y(0) + ' L' + X(0) + ' ' + Y(0) + ' Z', fill: BLUE, 'fill-opacity': 0.08 });
+  el('path', { d: d, fill: 'none', stroke: BLUE, 'stroke-width': 6, 'stroke-linecap': 'round' });
+  el('text', { x: X(1), y: Y(0.92) - 24, 'text-anchor': 'end', 'font-size': 30, 'font-weight': 700, fill: BLUE }, 'message capacity \u2197');
+  // zero point
+  el('circle', { cx: X(0), cy: Y(0), r: 13, fill: RED, stroke: '#fff', 'stroke-width': 3 });
+  el('line', { x1: X(0) + 6, y1: Y(0) - 12, x2: X(0.085), y2: Y(0.55) + 10, stroke: RED, 'stroke-width': 2.5 });
+  el('text', { x: X(0.085) + 8, y: Y(0.55) + 2, 'font-size': 34, 'font-weight': 700, fill: RED }, 'Zero distortion = zero bits.');
+  el('text', { x: X(0.085) + 8, y: Y(0.55) + 36, 'font-size': 28, fill: RED }, 'No scheme can embed a message here.');
+  // dial under the axis
+  var dy = Y(0) + 38, dh = 16;
+  el('rect', { x: X(0), y: dy, width: iw, height: dh, rx: 8, fill: 'url(#dial)' });
+  el('text', { x: X(0), y: dy + 48, 'font-size': 26, fill: INK2 }, 'no distortion');
+  el('text', { x: X(1), y: dy + 48, 'text-anchor': 'end', 'font-size': 26, fill: INK2 }, 'obvious distortion');
+  el('text', { x: X(0.5), y: dy + 48, 'text-anchor': 'middle', 'font-size': 26, fill: MUTED }, 'detectability →');
+  // the chosen operating point
+  var u0 = 0.18, v0 = Math.pow(u0, 1.6) * 0.92;
+  el('line', { x1: X(u0), x2: X(u0), y1: Y(v0), y2: dy + dh + 4, stroke: INK, 'stroke-width': 3, 'stroke-dasharray': '7 6' });
+  el('circle', { cx: X(u0), cy: Y(v0), r: 11, fill: INK, stroke: '#fff', 'stroke-width': 3 });
+  el('polygon', { points: (X(u0) - 11) + ',' + (dy - 6) + ' ' + (X(u0) + 11) + ',' + (dy - 6) + ' ' + X(u0) + ',' + (dy + 6), fill: INK });
+  el('text', { x: X(u0) + 20, y: Y(v0) + 10, 'font-size': 30, 'font-weight': 700, fill: INK }, 'pick a budget ε');
+  el('text', { x: X(u0) + 20, y: Y(v0) + 42, 'font-size': 26, fill: INK2 }, 'and guarantee the distortion never exceeds it');
+})();
+</script>
+</body>
+</html>
