@@ -65,7 +65,6 @@
     <div class="tldr">
       <p class="label">Abstract</p>
       <p>Low-bit quantization lets language models run on phones, but the coarse weights make them hard to adapt on the device. We combine two ideas. Mixed-precision quantization gives more bits to the weights we train while keeping four bits per weight on average. Agentic optimization lets a cloud LLM steer a forward-only optimizer (quantized evolution strategies, QES) running on the phone.</p>
-      <p>With Qwen2.5-1.5B-Instruct, plain QES on our mixed-bit model reaches the best final Countdown accuracy (16.3% vs. 13.4% on public GPTQ), the agent reaches 10% accuracy in 100K–200K evaluations instead of 350K–550K, and the two together give the best LaMP-2 macro-F1 (0.176 vs. 0.154).</p>
       <p>This page has one visual and three demos. The <b>Visual</b> is a looping animation of the method. <b>Demo 1</b> trains a small 4-bit model in your browser, with and without an agent. <b>Demo 2</b> shows why low-bit weights are hard to train. <b>Demo 3</b> shows where our bits go.</p>
     </div>
 
